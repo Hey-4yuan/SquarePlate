@@ -398,6 +398,35 @@ input[type=color]::-webkit-color-swatch{border:none;border-radius:4px}
       </div>
       <div class="pscroll">
 
+        <details class="grp">
+          <summary>新年水印 · 2027</summary>
+          <div class="body">
+            <label class="chk"><input type="checkbox" id="ny"><span>原尺寸新年模式</span></label>
+            <div class="hint">仅叠加新年水印，跳过方框和其他文字。品牌沿用相机信息设置。</div>
+            <div class="f">
+              <select id="nyLayout" aria-label="新年版式">
+                <option value="auto">自动匹配横竖版</option>
+                <option value="landscape">横版</option>
+                <option value="portrait">竖版</option>
+              </select>
+            </div>
+            <div class="f">
+              <label for="nySize">大小 <span class="v" id="v-nySize"></span></label>
+              <input type="range" id="nySize" min="40" max="200">
+            </div>
+            <div class="f">
+              <label for="nyGap">额外底部留白 <span class="v" id="v-nyGap"></span></label>
+              <input type="range" id="nyGap" min="0" max="30">
+            </div>
+            <div class="f">
+              <label for="nyOpacity">不透明度 <span class="v" id="v-nyOpacity"></span></label>
+              <input type="range" id="nyOpacity" min="0" max="100">
+            </div>
+            <label class="chk"><input type="checkbox" id="nyCustom"><span>用「图片水印」中的本地图案替代</span></label>
+            <div class="hint">未导入图片时使用内置金色图案。</div>
+          </div>
+        </details>
+
         <details class="grp" open>
           <summary>画布</summary>
           <div class="body">
@@ -672,7 +701,12 @@ const S = {
   seq: 0
 };
 
+const NY_DEFAULTS = {
+  ny:false, nyLayout:"auto", nySize:100, nyGap:0, nyOpacity:100, nyCustom:false
+};
+
 const P = {
+  ...NY_DEFAULTS,
   // 画布：照片 1:1 永不缩放，zoom = 画布边长相对照片最长边的倍率（≥100，向外扩充）
   zoom:100,
   bstyle:"solid", bcolor:"#ffffff", blur:30,
@@ -1454,12 +1488,82 @@ function _numJs(v){
   return isFinite(n) && n > 0 ? n : null;
 }
 
+// 新年模式独立出图，沿用现有品牌选择与本地图片水印，不加载外部素材。
+function newYearCanvas(bmp, brand){
+  const w = bmp.width, h = bmp.height;
+  const c = document.createElement("canvas");
+  c.width = w; c.height = h;
+  const g = c.getContext("2d");
+  g.drawImage(bmp, 0, 0);
+
+  const portrait = P.nyLayout === "auto" ? h > w : P.nyLayout === "portrait";
+  const unit = portrait ? Math.min(w / 3, h / 4) : Math.min(w / 4, h / 3);
+  const width = unit * (portrait ? 0.92 : 0.795) * P.nySize / 100;
+  const bottom = h * (1 - P.nyGap / 100) - unit * (portrait ? 0.172 : 0.142);
+  g.globalAlpha = P.nyOpacity / 100;
+  if(S.logo && P.nyCustom){
+    const img = S.logo.img;
+    const scale = Math.min(width / img.width, bottom / img.height);
+    g.imageSmoothingQuality = "high";
+    g.drawImage(img, (w - img.width * scale) / 2, bottom - img.height * scale,
+                img.width * scale, img.height * scale);
+    return c;
+  }
+
+  // 以 1000 单位宽的字标为基准，竖版放大年份与星芒。
+  const title = P.showBrand && brand ? brand.en.toUpperCase() : "";
+  g.translate(w / 2, bottom);
+  g.scale(width / 1000, width / 1000);
+  if(title){
+    g.fillStyle = "#f5d290";
+    g.textAlign = "center";
+    g.font = "italic bold 100px " + SERIF_STACK;
+    g.save();
+    g.scale(1000 / spacedWidth(g, title, 22), 1);
+    drawSpaced(g, title, 0, -2, 22, 500);
+    g.restore();
+    g.translate(0, portrait ? -167 : -142);
+  }
+  const factor = portrait ? 1 : 0.83;
+  g.scale(factor, factor);
+  const gold = g.createLinearGradient(0, -460, 0, 0);
+  gold.addColorStop(0, "#ffc558");
+  gold.addColorStop(1, "#fad286");
+  g.strokeStyle = g.fillStyle = gold;
+  g.lineWidth = 15;
+  const two = new Path2D("M-50 -380 C-8 -505 146 -455 84 -345 L-48 -179 H115");
+  g.stroke(two);
+  g.save();
+  g.translate(-207, 110);
+  g.stroke(two);
+  g.restore();
+  g.stroke(new Path2D("M-102 -320 A111 111 0 0 1 28 -302 M49 -273 A111 111 0 0 1 58 -197 M42 -160 A111 111 0 0 1 -144 -170 M-156 -208 A111 111 0 0 1 -124 -300"));
+  g.stroke(new Path2D("M80 -237 L102 -275 H260 L153 -94 M129 -53 L101 -4"));
+  function star(x, y, r, tail){
+    g.save();
+    g.translate(x, y);
+    g.scale(r, r);
+    g.fill(new Path2D("M0 -1 Q0 0 1 0 Q0 0 0 1 Q0 0 -1 0 Q0 0 0 -1"));
+    g.restore();
+    if(tail) g.fillRect(x - 0.7, y, 1.4, -y);
+  }
+  star(-326, -116, 55, false);
+  star(335, -212, 48, true);
+  star(395, -126, 27, true);
+  g.textAlign = "center";
+  g.font = "26px sans-serif";
+  drawSpaced(g, "HAPPY NEW YEAR", 113, -59, 9, 400);
+  return c;
+}
+
+
 /** 返回成品 canvas：照片 1:1 居中，画布按 zoom 向外扩充 */
 function buildCanvas(bmp, it){
   const w = bmp.width, h = bmp.height;
   const brand = P.info ? ((P.brandId === "auto")
     ? (detectBrand(it._exif) || null)
     : (BRANDS.find(b => b.id === P.brandId) || null)) : null;
+  if(P.ny) return newYearCanvas(bmp, brand);
   const L = classicLayout(w, h, P.info);
   const c = document.createElement("canvas");
   c.width = c.height = L.S;
@@ -1605,9 +1709,7 @@ async function render(){
   }
 
   // 缩放提示
-  const outS = c.width;
-  const scalePct = outS / Math.max(it.w, it.h) * 100;
-  $("#pinfo").textContent = `照片 1:1 输出 ${it.w}×${it.h} · 画布 ${outS}×${outS}`;
+  $("#pinfo").textContent = `照片 1:1 输出 ${it.w}×${it.h} · 画布 ${c.width}×${c.height}`;
   scheduleEstimate();
 }
 
@@ -2051,7 +2153,25 @@ $$("#backseg button").forEach(b => b.addEventListener("click", () => {
 /* ==================================================================
    syncUI / reset
 ================================================================== */
+function syncNewYear(){
+  for(const key of Object.keys(NY_DEFAULTS)){
+    const el = $("#" + key);
+    if(el.type === "checkbox") el.checked = P[key];
+    else el.value = P[key];
+    if(el.type === "range") $("#v-" + key).textContent = P[key] + "%";
+  }
+}
+for(const key of Object.keys(NY_DEFAULTS)){
+  $("#" + key).addEventListener("input", e => {
+    const el = e.target;
+    P[key] = el.type === "checkbox" ? el.checked : el.type === "range" ? +el.value : el.value;
+    syncNewYear();
+    scheduleRender();
+  });
+}
+
 function syncUI(){
+  syncNewYear();
   $$('#qlevel input').forEach(r => r.checked = (r.value === P.qLevel));
   const qh = Q_LEVELS.find(x => x[0] === P.qLevel);
   if(qh) $("#qhint").textContent = qh[3];
@@ -2096,6 +2216,7 @@ function syncUI(){
 
 $("#reset").addEventListener("click", () => {
   Object.assign(P, {
+    ...NY_DEFAULTS,
     zoom:100, bstyle:"solid", bcolor:"#ffffff", blur:30,
     text:"", font:"Microsoft YaHei", fsize:0, wcolor:"auto", wop:60,
     stroke:0, scolor:"#000000", tshadow:false, anchor:"br", margin:0, tile:false,
